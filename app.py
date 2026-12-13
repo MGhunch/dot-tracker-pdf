@@ -534,7 +534,7 @@ def build_html(client, tracker_data, month, is_quarter=False, all_quarter_data=N
                 <div class="rollover-label">ROLLOVER</div>
                 <div class="rollover-amount">{story}</div>
             </div>'''
-        rollover_note_html = '<li><strong>Rollover</strong> – You can use your rollover credit any time during the quarter. It\'s extra on top of committed spend.</li>'
+        rollover_note_html = ''  # Rollovers note is now always shown in the notes list (Dec 2026)
     
     # Grid columns - always 3 now (rollover is separate line)
     grid_columns = 'repeat(3, 1fr)'
@@ -867,7 +867,7 @@ def build_quarterly_html(client, tracker_data, projects, other_stuff, quarter_mo
     # Build the body with f-string (no CSS curly brace conflicts)
     html_body = f'''<body>
     <!-- Page 1: Summary -->
-    <div class="page">
+    <div class="page page-first">
         <header class="header">
             <div class="header-left">
                 <img src="{get_header_logo_src()}" alt="Tracker" class="header-logo">
@@ -941,7 +941,7 @@ def build_quarterly_html(client, tracker_data, projects, other_stuff, quarter_mo
                 <div class="section-title">Notes</div>
                 <ul class="notes-list">
                     <li><strong>Always on</strong> – This covers ongoing support, consults, and reporting outside specific jobs.</li>
-                    <li><strong>Ballparks</strong> – Red numbers are ballparks. Most jobs start as a $5K ballpark before we lock in scope.</li>
+                    <li><strong>Rollovers</strong> – Unders and overs are managed month by month. Quarterly underspend is rolled over.</li>
                     {rollover_note_html}
                     {extra_budget_note}
                 </ul>
@@ -1316,7 +1316,7 @@ def build_monthly_html(client, tracker_data, projects, other_stuff, month,
 
     # Build the body with f-string
     html_body = f'''<body>
-    <div class="page">
+    <div class="page page-first">
         <header class="header">
             <div class="header-left">
                 <img src="{get_header_logo_src()}" alt="Tracker" class="header-logo">
@@ -1396,7 +1396,7 @@ def build_monthly_html(client, tracker_data, projects, other_stuff, month,
                 <div class="section-title">Notes</div>
                 <ul class="notes-list">
                     <li><strong>Always on</strong> – This covers ongoing support, consults, and reporting outside specific jobs.</li>
-                    <li><strong>Ballparks</strong> – Red numbers are ballparks. Most jobs start as a $5K ballpark before we lock in scope.</li>
+                    <li><strong>Rollovers</strong> – Unders and overs are managed month by month. Quarterly underspend is rolled over.</li>
                     {rollover_note_html}
                     {extra_budget_note}
                 </ul>

@@ -28,6 +28,9 @@ body {
 
 .page:last-child { page-break-after: auto; }
 
+/* First page: tracker and notes sit at the bottom, just above the footer line (Dec 2026) */
+.page-first > .bottom-row { position: absolute; left: 20mm; right: 20mm; bottom: 34mm; margin-top: 0; }
+
 /* Header */
 .header {
     display: flex;

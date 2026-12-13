@@ -76,6 +76,34 @@ def committed_for_month(client, month_name):
     return client['monthlyCommitted']
 
 
+def chart_scale(spends, committeds):
+    """Top of the chart's y-axis: the tallest bar or committed level, plus headroom,
+    rounded up to a tidy $5K so the axis labels stay round (Dec 2026)."""
+    top = max([0] + list(spends) + list(committeds))
+    top = max(top * 1.15, 5000)
+    step = 5000 if top <= 30000 else 10000
+    return int(-(-top // step) * step)
+
+
+def axis_step(chart_max):
+    """Gap between y-axis labels: $5K up to a $30K chart, $10K above that."""
+    return 5000 if chart_max <= 30000 else 10000
+
+
+def committed_step_html(pct, i, n, prev_pct=None):
+    """One month's stretch of the dotted committed line, so the line steps when the retainer changes.
+    Where the amount changes from the month before, a vertical dash joins the two into one line."""
+    left = '0' if i == 0 else '-4px'
+    right = '0' if i == n - 1 else '-4px'
+    html = (f'<div style="position: absolute; left: {left}; right: {right}; bottom: {pct}%; '
+            f'border-top: 1.5px dashed #c0c0c0; z-index: 5;"></div>')
+    if prev_pct is not None and abs(prev_pct - pct) > 0.01:
+        low, high = min(prev_pct, pct), max(prev_pct, pct)
+        html += (f'<div style="position: absolute; left: -4px; bottom: {low}%; height: {high - low}%; '
+                 f'border-left: 1.5px dashed #c0c0c0; z-index: 5;"></div>')
+    return html
+
+
 def sort_projects(projects):
     """Sort projects by job number, with 000 and 001 jobs at the bottom"""
     def sort_key(p):
@@ -612,17 +640,21 @@ def build_quarterly_html(client, tracker_data, projects, other_stuff, quarter_mo
     if has_extra_budget:
         extra_budget_note = f'<li><strong>Extra projects</strong> – Plus {format_currency(other_summary["extra_budget"]["spend"])} extra projects outside of committed spend.</li>'
     
-    # Build chart data - spend per month (monthly committed, not quarterly)
-    monthly_committed = committed // 3  # Monthly budget
-    chart_max = monthly_committed + 10000  # Y-axis max (committed + headroom for overspend)
+    # Build chart data - spend per month, against each month's own committed (Dec 2026)
+    prev_quarter_months = get_previous_quarter_months(quarter_months)
+    chart_months = list(prev_quarter_months) + list(quarter_months)
+    month_committed = {m: committed_for_month(client, m) for m in chart_months}
+    chart_spends = [sum(d.get('spend', 0) for d in prev_chart_data
+                        if d.get('month') == m and d.get('spendType') == 'Project budget') for m in prev_quarter_months]
+    chart_spends += [monthly_summary[m]['confirmed_spend'] + monthly_summary[m]['ballpark_spend'] for m in quarter_months]
+    chart_max = chart_scale(chart_spends, month_committed.values())
+    committed_pct_for = {m: (month_committed[m] / chart_max) * 100 for m in chart_months}
     
-    # Grey bar height - committed level as % of chart max
-    committed_pct = (monthly_committed / chart_max) * 100
-    
-    # Build y-axis labels (5 labels from max to 0)
+    # Build y-axis labels in round steps from max to 0
     y_axis_html = ''
-    for i in range(5, -1, -1):
-        value = int(chart_max * i / 5)
+    step = axis_step(chart_max)
+    for i in range(chart_max // step, -1, -1):
+        value = i * step
         label = f'${value // 1000}k' if value >= 1000 else f'${value}'
         y_axis_html += f'<span class="y-label">{label}</span>\n                        '
     
@@ -641,7 +673,7 @@ def build_quarterly_html(client, tracker_data, projects, other_stuff, quarter_mo
     chart_bars_html = ''
     
     # Previous quarter bars
-    for m in prev_quarter_months:
+    for i, m in enumerate(prev_quarter_months):
         confirmed_spend, ballpark_spend = get_prev_month_spend(m)
         month_abbrev = m[:3]
         # Spend as % of chart max (so it scales correctly against grey bar)
@@ -650,9 +682,10 @@ def build_quarterly_html(client, tracker_data, projects, other_stuff, quarter_mo
         ballpark_bottom = confirmed_pct  # Ballpark bar sits on top of confirmed
         
         chart_bars_html += f'''
-            <div class="bar-group">
+            <div class="bar-group" style="position: relative;">
+                {committed_step_html(committed_pct_for[m], i, 6, committed_pct_for[chart_months[i - 1]] if i else None)}
                 <div class="bar-stack" >
-                    <div class="bar-committed" style="height: {committed_pct}%;"></div>
+                    <div class="bar-committed" style="height: {committed_pct_for[m]}%;"></div>
                     <div class="bar-spend" style="height: {confirmed_pct}%;"></div>
                     <div class="bar-ballpark" style="height: {ballpark_pct}%; bottom: {ballpark_bottom}%;"></div>
                 </div>
@@ -661,7 +694,7 @@ def build_quarterly_html(client, tracker_data, projects, other_stuff, quarter_mo
     
     # Current quarter bars
     current_month = today.strftime('%B')
-    for m in quarter_months:
+    for i, m in enumerate(quarter_months, start=3):
         confirmed_spend = monthly_summary[m]['confirmed_spend']
         ballpark_spend = monthly_summary[m]['ballpark_spend']
         month_abbrev = m[:3]
@@ -676,17 +709,17 @@ def build_quarterly_html(client, tracker_data, projects, other_stuff, quarter_mo
         future_class = ' future' if is_future else ''
         
         chart_bars_html += f'''
-            <div class="bar-group">
+            <div class="bar-group" style="position: relative;">
+                {committed_step_html(committed_pct_for[m], i, 6, committed_pct_for[chart_months[i - 1]] if i else None)}
                 <div class="bar-stack" >
-                    <div class="bar-committed{future_class}" style="height: {committed_pct}%;"></div>
+                    <div class="bar-committed{future_class}" style="height: {committed_pct_for[m]}%;"></div>
                     <div class="bar-spend" style="height: {confirmed_pct}%;"></div>
                     <div class="bar-ballpark" style="height: {ballpark_pct}%; bottom: {ballpark_bottom}%;"></div>
                 </div>
                 <span class="bar-label">{month_abbrev}</span>
             </div>'''
     
-    # Calculate committed line position (as % from bottom)
-    committed_line_bottom = committed_pct
+    # Committed line is now drawn per month inside each bar group (see committed_step_html)
     
     # Build summary table rows
     summary_rows = ''
@@ -926,14 +959,12 @@ def build_quarterly_html(client, tracker_data, projects, other_stuff, quarter_mo
                         {y_axis_html}
                     </div>
                     <div class="chart-container">
-                        <div class="committed-line" style="bottom: {committed_line_bottom}%;"></div>
                         {chart_bars_html}
                     </div>
                 </div>
                 <div class="chart-legend">
                     <div class="legend-item"><div class="legend-swatch spend" style="background: #ED1C24;"></div><span>Projects</span></div>
                     <div class="legend-item"><div class="legend-swatch committed-swatch" style="background: #e0e0e0;"></div><span>Committed</span></div>
-                    <div class="legend-item"><div class="legend-swatch ballpark" style="background: #ED1C24; opacity: 0.4;"></div><span>Ballpark</span></div>
                 </div>
             </div>
             
@@ -941,7 +972,7 @@ def build_quarterly_html(client, tracker_data, projects, other_stuff, quarter_mo
                 <div class="section-title">Notes</div>
                 <ul class="notes-list">
                     <li><strong>Always on</strong> – This covers ongoing support, consults, and reporting outside specific jobs.</li>
-                    <li><strong>Rollovers</strong> – Unders and overs are managed month by month. Quarterly underspend is rolled over.</li>
+                    <li><strong>Rollovers</strong> – Unders and overs are managed month by month. Quarterly underspend is rolled over to use in the next Quarter.</li>
                     {rollover_note_html}
                     {extra_budget_note}
                 </ul>
@@ -1073,18 +1104,7 @@ def build_monthly_html(client, tracker_data, projects, other_stuff, month,
     
     # Build chart data - same as quarterly (prev quarter + current quarter)
     quarter_months = get_quarter_months(month)
-    monthly_committed = committed  # Already monthly for monthly report
-    chart_max = monthly_committed + 10000  # Y-axis max (committed + headroom)
-    
-    # Grey bar height - committed level as % of chart max
-    committed_pct = (monthly_committed / chart_max) * 100
-    
-    # Build y-axis labels (5 labels from max to 0)
-    y_axis_html = ''
-    for i in range(5, -1, -1):
-        value = int(chart_max * i / 5)
-        label = f'${value // 1000}k' if value >= 1000 else f'${value}'
-        y_axis_html += f'<span class="y-label">{label}</span>\n                        '
+    # Each month charted against its own committed (Dec 2026); scale set after spends are known
     
     # Get previous quarter months
     prev_quarter_months = get_previous_quarter_months(quarter_months)
@@ -1104,11 +1124,26 @@ def build_monthly_html(client, tracker_data, projects, other_stuff, month,
                       if d.get('month') == m and d.get('spendType') == 'Project budget' and d.get('ballpark', False))
         return confirmed, ballpark
     
+    chart_months = list(prev_quarter_months) + list(quarter_months)
+    month_committed = {m: committed_for_month(client, m) for m in chart_months}
+    chart_spends = [sum(get_prev_month_spend(m)) for m in prev_quarter_months]
+    chart_spends += [sum(get_current_month_spend(m)) for m in quarter_months]
+    chart_max = chart_scale(chart_spends, month_committed.values())
+    committed_pct_for = {m: (month_committed[m] / chart_max) * 100 for m in chart_months}
+
+    # Build y-axis labels in round steps from max to 0
+    y_axis_html = ''
+    step = axis_step(chart_max)
+    for i in range(chart_max // step, -1, -1):
+        value = i * step
+        label = f'${value // 1000}k' if value >= 1000 else f'${value}'
+        y_axis_html += f'<span class="y-label">{label}</span>\n                        '
+
     # Build chart bars - previous quarter first, then current quarter
     chart_bars_html = ''
     
     # Previous quarter bars
-    for m in prev_quarter_months:
+    for i, m in enumerate(prev_quarter_months):
         confirmed_spend, ballpark_spend = get_prev_month_spend(m)
         month_abbrev = m[:3]
         confirmed_pct = (confirmed_spend / chart_max) * 100 if confirmed_spend > 0 else 0
@@ -1116,9 +1151,10 @@ def build_monthly_html(client, tracker_data, projects, other_stuff, month,
         ballpark_bottom = confirmed_pct
         
         chart_bars_html += f'''
-                        <div class="bar-group">
+                        <div class="bar-group" style="position: relative;">
+                            {committed_step_html(committed_pct_for[m], i, 6, committed_pct_for[chart_months[i - 1]] if i else None)}
                             <div class="bar-stack" >
-                                <div class="bar-committed" style="height: {committed_pct}%;"></div>
+                                <div class="bar-committed" style="height: {committed_pct_for[m]}%;"></div>
                                 <div class="bar-spend" style="height: {confirmed_pct}%;"></div>
                                 <div class="bar-ballpark" style="height: {ballpark_pct}%; bottom: {ballpark_bottom}%;"></div>
                             </div>
@@ -1130,7 +1166,7 @@ def build_monthly_html(client, tracker_data, projects, other_stuff, month,
     month_order = ['January', 'February', 'March', 'April', 'May', 'June', 
                    'July', 'August', 'September', 'October', 'November', 'December']
     
-    for m in quarter_months:
+    for i, m in enumerate(quarter_months, start=3):
         confirmed_spend, ballpark_spend = get_current_month_spend(m)
         month_abbrev = m[:3]
         confirmed_pct = (confirmed_spend / chart_max) * 100 if confirmed_spend > 0 else 0
@@ -1142,17 +1178,17 @@ def build_monthly_html(client, tracker_data, projects, other_stuff, month,
         future_class = ' future' if is_future else ''
         
         chart_bars_html += f'''
-                        <div class="bar-group">
+                        <div class="bar-group" style="position: relative;">
+                            {committed_step_html(committed_pct_for[m], i, 6, committed_pct_for[chart_months[i - 1]] if i else None)}
                             <div class="bar-stack" >
-                                <div class="bar-committed{future_class}" style="height: {committed_pct}%;"></div>
+                                <div class="bar-committed{future_class}" style="height: {committed_pct_for[m]}%;"></div>
                                 <div class="bar-spend" style="height: {confirmed_pct}%;"></div>
                                 <div class="bar-ballpark" style="height: {ballpark_pct}%; bottom: {ballpark_bottom}%;"></div>
                             </div>
                             <span class="bar-label">{month_abbrev}</span>
                         </div>'''
     
-    # Committed line position
-    committed_line_bottom = committed_pct
+    # Committed line is now drawn per month inside each bar group (see committed_step_html)
     
     # Build page 1 project rows
     if has_real_projects:
@@ -1381,14 +1417,12 @@ def build_monthly_html(client, tracker_data, projects, other_stuff, month,
                         {y_axis_html}
                     </div>
                     <div class="chart-container">
-                        <div class="committed-line" style="bottom: {committed_line_bottom}%;"></div>
                         {chart_bars_html}
                     </div>
                 </div>
                 <div class="chart-legend">
                     <div class="legend-item"><div class="legend-swatch spend" style="background: #ED1C24;"></div><span>Projects</span></div>
                     <div class="legend-item"><div class="legend-swatch committed" style="background: #e0e0e0;"></div><span>Committed</span></div>
-                    <div class="legend-item"><div class="legend-swatch ballpark" style="background: #ED1C24; opacity: 0.4;"></div><span>Ballpark</span></div>
                 </div>
             </div>
             
@@ -1396,7 +1430,7 @@ def build_monthly_html(client, tracker_data, projects, other_stuff, month,
                 <div class="section-title">Notes</div>
                 <ul class="notes-list">
                     <li><strong>Always on</strong> – This covers ongoing support, consults, and reporting outside specific jobs.</li>
-                    <li><strong>Rollovers</strong> – Unders and overs are managed month by month. Quarterly underspend is rolled over.</li>
+                    <li><strong>Rollovers</strong> – Unders and overs are managed month by month. Quarterly underspend is rolled over to use in the next Quarter.</li>
                     {rollover_note_html}
                     {extra_budget_note}
                 </ul>

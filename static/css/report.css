@@ -232,7 +232,7 @@ body {
 
 .project-name { font-weight: 600; color: #333; }
 .amount { text-align: right; font-weight: 600; color: #333; }
-.amount.ballpark { color: #ED1C24; }
+.amount.ballpark { color: #333; }  /* ballpark dropped: shown like any other line (Dec 2026) */
 .amount.onus { color: #999; }
 
 /* Summary Table (quarterly) */
@@ -309,8 +309,8 @@ body {
 .y-axis {
     position: absolute;
     left: 0;
-    top: 0;
-    bottom: 20px;
+    top: -5px;    /* label centres line up with the 0%–100% range of the bars (Dec 2026) */
+    bottom: 15px;
     width: 28px;
     display: flex;
     flex-direction: column;
@@ -347,7 +347,7 @@ body {
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: flex-start;  /* bar sits in the 100px chart area; month label hangs below it (Dec 2026) */
     height: 100px;
 }
 
@@ -355,6 +355,7 @@ body {
     position: relative;
     width: 24px;
     height: 100px;
+    flex-shrink: 0;  /* keep the full 100px so bars, lines and axis share one scale (Dec 2026) */
 }
 
 .bar-committed {
@@ -383,8 +384,7 @@ body {
     position: absolute;
     left: 0;
     right: 0;
-    background: #ED1C24;
-    opacity: 0.4;
+    background: #ED1C24;  /* ballpark dropped: same solid red as projects (Dec 2026) */
     border-radius: 2px 2px 0 0;
 }
 

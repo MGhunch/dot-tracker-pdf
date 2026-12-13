@@ -56,6 +56,26 @@ except FileNotFoundError:
     SHARED_CSS = '/* CSS file not found */'
 
 
+MONTH_NUMBERS = {m: i for i, m in enumerate(['January', 'February', 'March', 'April', 'May', 'June',
+                                             'July', 'August', 'September', 'October', 'November', 'December'], 1)}
+
+
+def year_for_month(month_name, today=None):
+    """Most recent year a month falls in, allowing for the rest of the current quarter."""
+    today = today or datetime.now()
+    m = MONTH_NUMBERS.get(month_name, today.month)
+    return today.year if m <= today.month + 2 else today.year - 1
+
+
+def committed_for_month(client, month_name):
+    """Monthly committed for a month, from Budget History via the Hub."""
+    by_month = client.get('committedByMonth') or {}
+    key = f"{year_for_month(month_name)}-{MONTH_NUMBERS.get(month_name, 1):02d}"
+    if key in by_month:
+        return by_month[key]
+    return client['monthlyCommitted']
+
+
 def sort_projects(projects):
     """Sort projects by job number, with 000 and 001 jobs at the bottom"""
     def sort_key(p):
@@ -197,10 +217,15 @@ def get_client_data(client_code):
                     # on the Hub). If rolloverObject is present but lastQuarter
                     # is None, that means rollover legitimately resolved to $0
                     # and we should NOT fall back.
+                    rollover_use_in = c.get('rolloverUseIn', '')
                     if 'rolloverObject' in c:
-                        last_q = (c.get('rolloverObject') or {}).get('lastQuarter')
+                        ro = c.get('rolloverObject') or {}
+                        last_q = ro.get('lastQuarter')
                         rollover_credit = (last_q or {}).get('remaining', 0)
                         rollover_inherited = (last_q or {}).get('inherited', 0)
+                        # Show the carry whenever Dot's own maths finds one,
+                        # not when the old Airtable 'Rollover' formula says so (Dec 2026).
+                        rollover_use_in = ro.get('quarterKey', '') if rollover_inherited > 0 else ''
                     else:
                         rollover_credit = c.get('rollover', 0) or 0
                         rollover_inherited = rollover_credit
@@ -211,7 +236,8 @@ def get_client_data(client_code):
                         'rolloverCredit': rollover_credit,
                         'rolloverInherited': rollover_inherited,  # full carry from last quarter
                         'rolloverQuarter': get_previous_quarter(current_q),  # Quarter it came FROM
-                        'rolloverUseIn': c.get('rolloverUseIn', ''),  # Quarter label to USE it in
+                        'rolloverUseIn': rollover_use_in,  # Quarter label to USE it in
+                        'committedByMonth': c.get('committedByMonth') or {},  # 'YYYY-MM' -> amount, from Budget History
                         'currentQuarter': current_q,
                         'yearEnd': c.get('yearEnd', 'March')
                     }
@@ -279,11 +305,9 @@ def aggregate_quarterly_data(tracker_data):
 
 
 def format_currency(amount):
-    """Format number as currency"""
+    """Format number as currency — always full numbers, e.g. $21,000 (Dec 2026)."""
     if amount == 0:
         return '$0'
-    if amount >= 1000:
-        return f'${amount/1000:.0f}K' if amount % 1000 == 0 else f'${amount:,.0f}'
     return f'${amount:,.0f}'
 
 
@@ -441,11 +465,13 @@ def build_html(client, tracker_data, month, is_quarter=False, all_quarter_data=N
     projects_total = sum(p['spend'] or 0 for p in projects)
     grand_total = projects_total  # Other Stuff doesn't count against committed
     
-    # Get client numbers - multiply by 3 for quarterly
+    # Committed comes from Budget History month by month (Dec 2026), so a rate
+    # change part-way through a quarter is counted correctly. Falls back to the
+    # single Clients figure if the Hub doesn't send committedByMonth.
     if is_quarter:
-        committed = client['monthlyCommitted'] * 3
+        committed = sum(committed_for_month(client, m) for m in quarter_months)
     else:
-        committed = client['monthlyCommitted']
+        committed = committed_for_month(client, month)
     
     # Rollover only applies if rolloverUseIn matches the quarter we're showing
     rollover_use_in = client.get('rolloverUseIn', '')
